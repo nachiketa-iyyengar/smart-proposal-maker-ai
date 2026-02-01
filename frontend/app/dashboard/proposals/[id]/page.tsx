@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'next/navigation';
 import {
   ChevronLeft,
@@ -16,18 +16,60 @@ import {
   Lock,
   MessageSquare,
   Sparkles,
+  Loader2,
+  RefreshCw,
 } from 'lucide-react';
 import { api } from '../../../lib/api';
 
 export default function ProposalDetailPage() {
   const params = useParams();
   const proposalId = params.id as string;
+  const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState('content');
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [generationProgress, setGenerationProgress] = useState<any>(null);
 
   const { data: proposal, isLoading, refetch } = useQuery({
     queryKey: ['proposal', proposalId],
     queryFn: () => api.getProposal(proposalId),
   });
+
+  // Poll for progress when generating
+  useEffect(() => {
+    if (!isGenerating) return;
+
+    const poll = async () => {
+      try {
+        // Get progress from Redis via a simple check
+        // For now, just refresh the proposal data periodically
+        await refetch();
+        
+        // Check if content was generated
+        if (proposal?.generated_sections && Object.keys(proposal.generated_sections).length > 0) {
+          const currentSections = Object.keys(proposal.generated_sections).length;
+          const targetSections = 2; // executive_summary + solution_overview
+          
+          setGenerationProgress({
+            status: currentSections >= targetSections ? 'completed' : 'generating',
+            progress: currentSections / targetSections,
+            message: currentSections >= targetSections ? 'Complete!' : 'Generating...',
+            sections_completed: currentSections,
+            sections_total: targetSections,
+          });
+          
+          if (currentSections >= targetSections) {
+            setIsGenerating(false);
+            alert('✅ Content generated successfully!');
+          }
+        }
+      } catch (e) {
+        console.error('Poll error:', e);
+      }
+    };
+
+    const interval = setInterval(poll, 2000); // Poll every 2 seconds
+    return () => clearInterval(interval);
+  }, [isGenerating, proposalId, refetch, proposal]);
 
   if (isLoading) {
     return (
@@ -75,11 +117,24 @@ export default function ProposalDetailPage() {
   };
 
   const handleGenerate = async () => {
+    if (isGenerating) return;
+    
     try {
+      setIsGenerating(true);
+      setGenerationProgress({
+        status: 'starting',
+        progress: 0,
+        message: 'Initializing AI generation...',
+        sections_completed: 0,
+        sections_total: 2,
+      });
+      
       await api.generateProposalSections(proposalId, ['executive_summary', 'solution_overview']);
-      alert('Generation started! Refresh to see results.');
+      // Polling will track progress
     } catch (error) {
-      alert('Failed to generate content');
+      setIsGenerating(false);
+      setGenerationProgress(null);
+      alert('Failed to start content generation');
     }
   };
 
@@ -92,6 +147,10 @@ export default function ProposalDetailPage() {
       alert('Failed to submit proposal');
     }
   };
+
+  const progressPercent = generationProgress 
+    ? Math.round(generationProgress.progress * 100)
+    : 0;
 
   return (
     <div className="space-y-6">
@@ -115,16 +174,41 @@ export default function ProposalDetailPage() {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <span
-              className={`px-3 py-1 text-sm font-medium rounded-full ${getStatusBadge(
-                proposal.status
-              )}`}
-            >
+            <span className={`px-3 py-1 text-sm font-medium rounded-full ${getStatusBadge(proposal.status)}`}>
               {proposal.status.replace('_', ' ')}
             </span>
           </div>
         </div>
       </div>
+
+      {/* Generation Progress Panel */}
+      {isGenerating && (
+        <div className="bg-gradient-to-r from-purple-50 to-blue-50 rounded-lg border border-purple-200 p-6">
+          <div className="flex items-center gap-3 mb-4">
+            <Loader2 className="h-5 w-5 text-purple-600 animate-spin" />
+            <h3 className="font-medium text-gray-900">Generating Content...</h3>
+            <span className="text-sm text-gray-500">{progressPercent}%</span>
+          </div>
+          
+          <div className="w-full bg-gray-200 rounded-full h-2.5 mb-3">
+            <div 
+              className="bg-purple-600 h-2.5 rounded-full transition-all duration-500"
+              style={{ width: `${progressPercent}%` }}
+            ></div>
+          </div>
+          
+          <p className="text-sm text-gray-600">
+            {generationProgress?.message || 'Processing...'}
+          </p>
+          
+          <div className="mt-3 flex items-center gap-2 text-sm text-gray-500">
+            <span>Sections:</span>
+            <span className="font-medium text-purple-700">
+              {generationProgress?.sections_completed || 0} / {generationProgress?.sections_total || 2}
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Actions */}
       <div className="flex flex-wrap gap-3">
@@ -132,14 +216,19 @@ export default function ProposalDetailPage() {
           <>
             <button
               onClick={handleGenerate}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-md hover:bg-purple-700"
+              disabled={isGenerating}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-md hover:bg-purple-700 disabled:opacity-50"
             >
-              <Sparkles className="h-4 w-4" />
-              Generate Content
+              {isGenerating ? (
+                <><Loader2 className="h-4 w-4 animate-spin" /> Generating...</>
+              ) : (
+                <><Sparkles className="h-4 w-4" /> Generate Content</>
+              )}
             </button>
             <button
               onClick={handleSubmit}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700"
+              disabled={isGenerating}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
             >
               <Send className="h-4 w-4" />
               Submit for Review
@@ -149,6 +238,10 @@ export default function ProposalDetailPage() {
         <button className="inline-flex items-center gap-2 px-4 py-2 border border-gray-300 text-gray-700 rounded-md hover:bg-gray-50">
           <Download className="h-4 w-4" />
           Export
+        </button>
+        <button onClick={() => refetch()} className="inline-flex items-center gap-2 px-4 py-2 border border-gray-300 text-gray-700 rounded-md hover:bg-gray-50">
+          <RefreshCw className="h-4 w-4" />
+          Refresh
         </button>
       </div>
 
@@ -178,7 +271,6 @@ export default function ProposalDetailPage() {
       {/* Content */}
       {activeTab === 'content' && (
         <div className="space-y-4">
-          {/* Generated Sections */}
           {proposal.generated_sections && Object.keys(proposal.generated_sections).length > 0 ? (
             <div className="bg-white rounded-lg shadow">
               <div className="p-6">
@@ -187,7 +279,7 @@ export default function ProposalDetailPage() {
                   {Object.entries(proposal.generated_sections).map(([key, content]: [string, any]) => (
                     <div key={key} className="border border-gray-200 rounded-lg p-4">
                       <h3 className="font-medium text-gray-900 capitalize mb-2">
-                        {key.replace('_', ' ')}
+                        {key.replace(/_/g, ' ')}
                       </h3>
                       <div className="prose prose-sm max-w-none text-gray-700 whitespace-pre-wrap">
                         {content}
@@ -207,10 +299,14 @@ export default function ProposalDetailPage() {
               {proposal.status === 'draft' && (
                 <button
                   onClick={handleGenerate}
-                  className="inline-flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-md hover:bg-purple-700"
+                  disabled={isGenerating}
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-md hover:bg-purple-700 disabled:opacity-50"
                 >
-                  <Sparkles className="h-4 w-4" />
-                  Generate Content
+                  {isGenerating ? (
+                    <><Loader2 className="h-4 w-4 animate-spin" /> Generating...</>
+                  ) : (
+                    <><Sparkles className="h-4 w-4" /> Generate Content</>
+                  )}
                 </button>
               )}
             </div>
@@ -221,42 +317,17 @@ export default function ProposalDetailPage() {
       {activeTab === 'comments' && (
         <div className="bg-white rounded-lg shadow p-6">
           <h2 className="text-lg font-medium text-gray-900 mb-4">Comments</h2>
-          {proposal.comments?.length === 0 ? (
-            <p className="text-gray-500 text-center py-8">No comments yet</p>
-          ) : (
-            <div className="space-y-4">
-              {proposal.comments?.map((comment: any) => (
-                <div key={comment.id} className="border-b border-gray-100 pb-4">
-                  <div className="flex items-center gap-2 mb-2">
-                    <span className="font-medium text-gray-900">{comment.user_name}</span>
-                    <span className="text-sm text-gray-500">
-                      {new Date(comment.created_at).toLocaleString()}
-                    </span>
-                  </div>
-                  <p className="text-gray-700">{comment.content}</p>
-                </div>
-              ))}
-            </div>
-          )}
+          <p className="text-gray-500 text-center py-8">No comments yet</p>
         </div>
       )}
 
       {/* Metadata */}
       <div className="bg-gray-50 rounded-lg p-4 text-sm text-gray-600">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div>
-            <span className="font-medium">Author:</span> {proposal.author_name}
-          </div>
-          <div>
-            <span className="font-medium">Created:</span>{' '}
-            {new Date(proposal.created_at).toLocaleDateString()}
-          </div>
-          <div>
-            <span className="font-medium">Version:</span> {proposal.version}
-          </div>
-          <div>
-            <span className="font-medium">Cost:</span> ${proposal.total_cost?.toFixed(2) || '0.00'}
-          </div>
+          <div><span className="font-medium">Author:</span> {proposal.author_name}</div>
+          <div><span className="font-medium">Created:</span> {new Date(proposal.created_at).toLocaleDateString()}</div>
+          <div><span className="font-medium">Version:</span> {proposal.version}</div>
+          <div><span className="font-medium">Cost:</span> ${proposal.total_cost?.toFixed(2) || '0.00'}</div>
         </div>
       </div>
     </div>

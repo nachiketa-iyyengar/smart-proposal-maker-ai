@@ -197,13 +197,49 @@ Format as structured compliance matrix.
             "sections_generated": len(generated_content),
         }
     
+    async def generate_section(
+        self,
+        section_id: str,
+        proposal: Proposal,
+    ) -> Dict[str, Any]:
+        """Generate a single section and update proposal.
+        
+        Args:
+            section_id: The section identifier to generate
+            proposal: The proposal object
+            
+        Returns:
+            Dict with content and cost info
+        """
+        rfp = proposal.rfp
+        
+        if section_id not in self.SECTION_PROMPTS:
+            raise ValueError(f"Unknown section: {section_id}")
+        
+        content, cost = await self._generate_section(section_id, rfp, proposal)
+        
+        # Update proposal's generated_sections
+        if proposal.generated_sections is None:
+            proposal.generated_sections = {}
+        proposal.generated_sections[section_id] = content
+        
+        # Update generation cost
+        current_cost = proposal.generation_cost or 0.0
+        proposal.generation_cost = current_cost + cost
+        
+        return {
+            "content": content,
+            "cost": cost,
+            "section_id": section_id,
+        }
+    
     async def _generate_section(
         self,
         section_id: str,
         rfp: RFP,
         proposal: Proposal,
     ) -> Tuple[str, float]:
-        """Generate a single section."""
+        """Generate a single section (internal method)."""
         
         # Build prompt context
         context = self._build_section_context(section_id, rfp, proposal)

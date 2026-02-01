@@ -92,3 +92,34 @@ require_author = require_role("author", "collaborator", "supervisor", "admin")
 require_collaborator = require_role("collaborator", "supervisor", "admin")
 require_supervisor = require_role("supervisor", "admin")
 require_admin = require_role("admin")
+
+
+async def get_current_user_from_token(token: str) -> Optional[User]:
+    """Get current user from JWT token (for WebSocket auth).
+    
+    Args:
+        token: JWT token string
+        
+    Returns:
+        User object or None if invalid
+    """
+    payload = decode_token(token)
+    if payload is None:
+        return None
+    
+    user_id: str = payload.get("sub")
+    if user_id is None:
+        return None
+    
+    # We need to get a database session
+    from app.models.database import AsyncSessionLocal
+    from sqlalchemy import select
+    
+    async with AsyncSessionLocal() as db:
+        result = await db.execute(select(User).where(User.id == user_id))
+        user = result.scalar_one_or_none()
+        
+        if user is None or not user.is_active:
+            return None
+        
+        return user

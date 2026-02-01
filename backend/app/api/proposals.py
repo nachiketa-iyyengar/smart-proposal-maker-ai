@@ -20,6 +20,7 @@ from app.models.schemas import (
     SectionCommentResponse,
     ProposalCreate,
     ProposalDetailResponse,
+    ProposalGenerateRequest,
     ProposalListResponse,
     ProposalResponse,
     ProposalStatusUpdate,
@@ -166,7 +167,7 @@ async def create_proposal(
 @router.post("/{proposal_id}/generate")
 async def generate_proposal_content(
     proposal_id: UUID,
-    sections: List[str] = None,
+    request: ProposalGenerateRequest,
     current_user: User = Depends(require_author),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
@@ -184,7 +185,7 @@ async def generate_proposal_content(
     # Queue generation task
     task = generate_proposal_sections_task.delay(
         str(proposal_id),
-        sections or ["executive_summary", "solution_overview", "technical_approach"]
+        request.sections or ["executive_summary", "solution_overview", "technical_approach"]
     )
     
     return {

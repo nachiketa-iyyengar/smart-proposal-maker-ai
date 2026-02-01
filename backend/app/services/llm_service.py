@@ -9,6 +9,11 @@ from app.core.config import get_settings
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
+
+def get_default_provider() -> str:
+    """Get the default LLM provider based on configuration."""
+    return settings.resolved_default_provider
+
 # Provider pricing per 1M tokens (input, output)
 # Update these as pricing changes
 PROVIDER_PRICING = {
@@ -91,22 +96,29 @@ class OpenAIProvider(BaseLLMProvider):
         temperature: float = 0.7,
         max_tokens: int = 2000,
     ) -> Dict[str, Any]:
-        response = await self.client.chat.completions.create(
-            model=model,
-            messages=[{"role": "user", "content": prompt}],
-            temperature=temperature,
-            max_tokens=max_tokens,
-        )
-        
-        content = response.choices[0].message.content
-        usage = response.usage
-        
-        return {
-            "content": content,
-            "input_tokens": usage.prompt_tokens,
-            "output_tokens": usage.completion_tokens,
-            "total_tokens": usage.total_tokens,
-        }
+        logger.info(f"Moonshot API call: model={model}, base_url={self.client.base_url}")
+        logger.info(f"Using API key: {self.client.api_key[:15]}...{self.client.api_key[-10:]}")
+        try:
+            response = await self.client.chat.completions.create(
+                model=model,
+                messages=[{"role": "user", "content": prompt}],
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
+            
+            content = response.choices[0].message.content
+            usage = response.usage
+            
+            return {
+                "content": content,
+                "input_tokens": usage.prompt_tokens,
+                "output_tokens": usage.completion_tokens,
+                "total_tokens": usage.total_tokens,
+            }
+        except Exception as e:
+            logger.error(f"Moonshot API error: {e}")
+            logger.error(f"Request details: model={model}, prompt_length={len(prompt)}")
+            raise
     
     async def chat(
         self,
@@ -142,6 +154,8 @@ class MoonshotProvider(BaseLLMProvider):
         super().__init__(api_key, self.BASE_URL)
         try:
             from openai import AsyncOpenAI
+            # Log key info for debugging (don't log full key)
+            logger.info(f"Initializing Moonshot with key: {api_key[:15]}...{api_key[-10:]} (len={len(api_key)})")
             # Moonshot uses OpenAI-compatible API
             self.client = AsyncOpenAI(
                 api_key=api_key,
@@ -278,38 +292,65 @@ class LLMService:
         self._providers: Dict[str, BaseLLMProvider] = {}
         self._init_providers()
     
+    def _is_valid_api_key(self, key: Optional[str]) -> bool:
+        """Check if an API key is valid (not empty or placeholder)."""
+        if not key:
+            return False
+        # Remove quotes and whitespace
+        key = key.strip().strip('"').strip("'")
+        # Skip placeholder values like "sk-..." or "..."
+        if key in ("...", "sk-...", "your-api-key", "your_api_key", "placeholder"):
+            return False
+        if len(key) < 10:  # Real API keys are longer
+            return False
+        return True
+    
     def _init_providers(self):
         """Initialize available providers based on API keys."""
         # OpenAI
-        if settings.openai_api_key:
+        if self._is_valid_api_key(settings.openai_api_key):
             try:
-                self._providers["openai"] = OpenAIProvider(settings.openai_api_key)
-                logger.info("OpenAI provider initialized")
+                clean_key = settings.openai_api_key.strip().strip('"').strip("'")
+                self._providers["openai"] = OpenAIProvider(clean_key)
+                logger.info("✅ OpenAI provider initialized")
             except Exception as e:
-                logger.error(f"Failed to initialize OpenAI: {e}")
+                logger.error(f"❌ Failed to initialize OpenAI: {e}")
+        else:
+            logger.debug("OpenAI API key not configured or invalid")
         
         # Moonshot / Kimi
-        if settings.moonshot_api_key:
+        if self._is_valid_api_key(settings.moonshot_api_key):
             try:
-                self._providers["moonshot"] = MoonshotProvider(settings.moonshot_api_key)
-                logger.info("Moonshot/Kimi provider initialized")
+                # Strip quotes from API key
+                clean_key = settings.moonshot_api_key.strip().strip('"').strip("'")
+                self._providers["moonshot"] = MoonshotProvider(clean_key)
+                logger.info("✅ Moonshot/Kimi provider initialized")
             except Exception as e:
-                logger.error(f"Failed to initialize Moonshot: {e}")
+                logger.error(f"❌ Failed to initialize Moonshot: {e}")
+        else:
+            logger.debug("Moonshot API key not configured or invalid")
         
         # Anthropic
-        if settings.anthropic_api_key:
+        if self._is_valid_api_key(settings.anthropic_api_key):
             try:
-                self._providers["anthropic"] = AnthropicProvider(settings.anthropic_api_key)
-                logger.info("Anthropic provider initialized")
+                clean_key = settings.anthropic_api_key.strip().strip('"').strip("'")
+                self._providers["anthropic"] = AnthropicProvider(clean_key)
+                logger.info("✅ Anthropic provider initialized")
             except Exception as e:
-                logger.error(f"Failed to initialize Anthropic: {e}")
+                logger.error(f"❌ Failed to initialize Anthropic: {e}")
+        else:
+            logger.debug("Anthropic API key not configured or invalid")
         
         if not self._providers:
-            logger.warning("No LLM providers configured!")
+            logger.warning("⚠️ No LLM providers configured! Set at least one of: OPENAI_API_KEY, MOONSHOT_API_KEY, or ANTHROPIC_API_KEY")
+        else:
+            default = get_default_provider()
+            available = list(self._providers.keys())
+            logger.info(f"🤖 Default LLM provider: {default} (available: {available})")
     
     def _get_provider(self, provider: Optional[str] = None) -> BaseLLMProvider:
         """Get provider instance."""
-        provider = provider or settings.default_llm_provider
+        provider = provider or get_default_provider()
         
         if provider not in self._providers:
             available = list(self._providers.keys())
@@ -347,7 +388,7 @@ class LLMService:
             Dict with content, token counts, and cost
         """
         # Determine provider and model
-        provider_name = provider or settings.default_llm_provider
+        provider_name = provider or get_default_provider()
         provider_instance = self._get_provider(provider_name)
         model_name = self._get_model(provider_name, model)
         
@@ -385,7 +426,7 @@ class LLMService:
         max_tokens: int = 2000,
     ) -> Dict[str, Any]:
         """Chat completion with message history."""
-        provider_name = provider or settings.default_llm_provider
+        provider_name = provider or get_default_provider()
         provider_instance = self._get_provider(provider_name)
         model_name = self._get_model(provider_name, model)
         

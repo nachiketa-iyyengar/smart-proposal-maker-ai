@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, proposals, rfps, system, templates
+from app.api import auth, proposals, rfps, system, templates, websocket
 from app.core.config import get_settings
 from app.models.database import init_db
 
@@ -57,6 +57,8 @@ app.include_router(templates.router, prefix="/api/v1")
 app.include_router(rfps.router, prefix="/api/v1")
 app.include_router(proposals.router, prefix="/api/v1")
 app.include_router(system.router, prefix="/api/v1")
+# WebSocket router (no /api/v1 prefix for WebSocket compatibility)
+app.include_router(websocket.router)
 
 
 @app.get("/")

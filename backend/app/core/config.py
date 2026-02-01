@@ -52,8 +52,25 @@ class Settings(BaseSettings):
     openai_api_key: Optional[str] = None
     anthropic_api_key: Optional[str] = None
     moonshot_api_key: Optional[str] = None  # Moonshot AI / Kimi
-    default_llm_provider: str = "openai"  # openai | moonshot | anthropic
-    default_llm_model: str = "gpt-4o"
+    # Auto-detect default provider based on available API keys
+    default_llm_provider: Optional[str] = None  # openai | moonshot | anthropic | None=auto-detect
+    default_llm_model: Optional[str] = None  # None=use provider default
+    
+    @property
+    def resolved_default_provider(self) -> str:
+        """Determine default LLM provider based on available API keys."""
+        # If explicitly set, use it
+        if self.default_llm_provider:
+            return self.default_llm_provider
+        # Auto-detect based on available keys (priority: moonshot > openai > anthropic)
+        if self.moonshot_api_key:
+            return "moonshot"
+        if self.openai_api_key:
+            return "openai"
+        if self.anthropic_api_key:
+            return "anthropic"
+        # Fallback - will fail gracefully later with helpful error
+        return "openai"
     
     # Azure AD (for SharePoint)
     azure_client_id: Optional[str] = None

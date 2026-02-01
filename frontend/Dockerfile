@@ -16,6 +16,7 @@ RUN mkdir -p public
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=production
 ENV NEXT_PUBLIC_API_URL=http://localhost:8001
+ENV NEXT_PUBLIC_WS_URL=ws://localhost:8001
 
 # Build and check for errors
 RUN npm run build

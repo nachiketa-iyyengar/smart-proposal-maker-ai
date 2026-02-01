@@ -297,6 +297,10 @@ class ProposalStatusUpdate(BaseSchema):
     comment: Optional[str] = None
 
 
+class ProposalGenerateRequest(BaseSchema):
+    sections: Optional[List[str]] = None
+
+
 class ProposalResponse(ProposalBase):
     id: UUID
     status: ProposalStatus

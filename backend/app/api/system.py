@@ -23,18 +23,22 @@ async def list_providers(
     
     available = llm_service.get_available_providers()
     
+    # Use resolved default (auto-detected if not explicitly set)
+    resolved_default = settings.resolved_default_provider
+    
     providers = []
     for provider in ["openai", "moonshot", "anthropic"]:
         providers.append({
             "name": provider,
             "available": provider in available,
-            "is_default": provider == settings.default_llm_provider,
+            "is_default": provider == resolved_default,
             "models": llm_service.get_provider_models(provider),
             "pricing": PROVIDER_PRICING.get(provider, {}),
         })
     
     return {
-        "default_provider": settings.default_llm_provider,
+        "default_provider": resolved_default,
+        "configured_default": settings.default_llm_provider,  # null if auto-detect
         "providers": providers,
     }
 
@@ -49,7 +53,8 @@ async def get_config(
     return {
         "app_name": settings.app_name,
         "app_version": settings.app_version,
-        "default_llm_provider": settings.default_llm_provider,
+        "default_llm_provider": settings.resolved_default_provider,
+        "configured_provider": settings.default_llm_provider,
         "cost_alert_threshold": settings.cost_alert_threshold,
         "cost_daily_budget": settings.cost_daily_budget,
         "enable_cost_alerts": settings.enable_cost_alerts,
