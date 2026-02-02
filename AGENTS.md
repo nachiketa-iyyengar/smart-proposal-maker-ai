@@ -88,7 +88,101 @@ frontend/
 
 ## Design Deviations & Current State
 
-### 1. WebSocket Implementation
+### 1. Supervisor Workflow (NEW)
+
+**Original Design**: No supervisor concept; proposals could be created without review
+
+**Current State**: Supervisor is mandatory for all proposals
+- Step 4 added to proposal creation wizard for supervisor selection
+- Only users with `supervisor` or `admin` role can be selected
+- Admins can set themselves as supervisor for self-review workflows
+- Proposal cannot be submitted without a supervisor assigned
+
+**Backend Changes**:
+```python
+class ProposalCreate(BaseSchema):
+    title: str
+    template_id: str  # Accepts string UUID
+    rfp_id: str
+    supervisor_id: str  # Required - must have supervisor
+```
+
+**Frontend Changes**:
+- 4-step wizard (Info → Template → RFP → Supervisor)
+- "Set Myself as Supervisor" option for admins
+- List of eligible supervisors filtered by role
+
+**Code Location**:
+- Backend: `backend/app/api/proposals.py` - `create_proposal()`
+- Frontend: `frontend/app/dashboard/proposals/new/page.tsx`
+
+### 2. Commenting System (NEW)
+
+**Implementation**: Section-level commenting with threading
+- Add comments to specific proposal sections
+- Threaded replies (1 level deep)
+- Comment count badges per section
+- Real-time comment display
+
+**Backend**:
+```python
+@router.post("/{proposal_id}/comments")
+async def add_comment(
+    proposal_id: UUID,
+    comment_data: SectionCommentCreate,  # section_id, content, parent_id
+    ...
+)
+```
+
+**Frontend**:
+- Comments tab with threaded view
+- Reply functionality
+- Section selector when adding comments
+
+**Code Location**:
+- Backend: `backend/app/api/proposals.py` - `add_comment()`
+- Frontend: `frontend/app/dashboard/proposals/[id]/page.tsx`
+
+### 3. Inline Editing (NEW)
+
+**Implementation**: Direct editing of generated proposal sections
+- Click "Edit" or content area to start editing
+- Full textarea for content modification
+- Auto-save on button click
+- Preserves original generated content in `generated_sections`
+- Edits stored in `content[sectionKey]`
+
+**Permissions**: Only proposal author can edit; only when status is `draft` or `revision_needed`
+
+**Code Location**: `frontend/app/dashboard/proposals/[id]/page.tsx`
+
+### 4. Supervisor Dashboard (NEW)
+
+**Implementation**: Role-based dashboard views
+- **Supervisors/Admins**: See pending reviews, supervising count, needs revision
+- **Authors**: See their proposals, in-progress count, approved count
+- Filter buttons: All, Pending Review, Supervising, Needs Revision
+- Quick action buttons for approve/reject
+
+**Code Location**: `frontend/app/dashboard/page.tsx`
+
+### 5. Error Handling Improvements (NEW)
+
+**Problem**: Pydantic v2 validation errors caused React Error #31 (object rendered in JSX)
+
+**Solution**: Robust error parsing
+```typescript
+if (Array.isArray(data.detail)) {
+  errorMessage = data.detail.map((e: any) => {
+    const field = e.loc?.join('.') || 'unknown';
+    return `${field}: ${e.msg}`;
+  }).join('; ');
+}
+```
+
+**Code Location**: `frontend/app/dashboard/proposals/new/page.tsx`
+
+### 6. WebSocket Implementation
 
 **Original Design**: Full WebSocket with Redis Pub/Sub for real-time progress
 - Frontend connects via WebSocket on proposal page load
@@ -323,10 +417,14 @@ docker-compose exec backend python -m pytest tests/ -v
 
 ### Manual Testing Checklist
 1. Login works
-2. Create proposal (select RFP + template)
+2. Create proposal (select RFP + template + supervisor)
 3. Generate content → Progress bar shows
 4. Content appears after generation
-5. Export to DOCX works
+5. **Inline editing** - Edit generated sections
+6. **Comments** - Add/view comments on sections
+7. **Submit for review** - Changes status to pending_approval
+8. **Supervisor review** - Approve or request revision
+9. Export to DOCX works
 
 ---
 
@@ -345,8 +443,10 @@ docker-compose exec backend python -m pytest tests/ -v
 - Add template versioning
 
 ### 4. Collaboration
+- ~~Comment threading~~ ✅ Implemented (basic version)
 - Real-time editing with Operational Transform
-- Comment threading
+- Suggestion mode (track changes) - User requested for future
+- ~~Section-by-section approval~~ ❌ Explicitly excluded per user request
 
 ### 5. Vector Search
 - Use ChromaDB for RFP similarity search
@@ -362,13 +462,17 @@ docker-compose exec backend python -m pytest tests/ -v
 | `app/core/config.py` | Settings, auto-detect LLM provider |
 | `app/services/llm_service.py` | Multi-provider LLM abstraction |
 | `app/tasks/proposal_tasks.py` | Celery tasks with fresh event loop |
-| `app/api/proposals.py` | Main proposal API endpoints |
+| `app/api/proposals.py` | Main proposal API (CRUD, comments, reviews) |
+| `app/api/auth.py` | Auth endpoints (list users for supervisors) |
+| `app/models/schemas.py` | Pydantic schemas (ProposalCreate with supervisor) |
 
 ### Frontend
 | File | Purpose |
 |------|---------|
-| `app/lib/api.ts` | API client methods |
-| `app/dashboard/proposals/[id]/page.tsx` | Main proposal UI with polling |
+| `app/lib/api.ts` | API client methods (includes comments, users) |
+| `app/dashboard/page.tsx` | **NEW** Supervisor dashboard with stats |
+| `app/dashboard/proposals/[id]/page.tsx` | Proposal detail (comments, inline editing, review) |
+| `app/dashboard/proposals/new/page.tsx` | **UPDATED** 4-step wizard with supervisor selection |
 | `app/hooks/` | Custom React hooks (currently empty) |
 
 ---
@@ -393,6 +497,16 @@ All services restart automatically unless manually stopped.
 ## Documentation History
 
 - **v1.0** (Original): WebSocket-first, OpenAI default, simple Celery
-- **v2.0** (Current): Polling fallback, auto-detect LLM, robust Celery handling
+- **v2.0** (Previous): Polling fallback, auto-detect LLM, robust Celery handling
+- **v3.0** (Current): Added supervisor workflow, commenting, inline editing, dashboard
 
 Last Updated: 2026-02-01
+
+### Recent Changes Summary
+| Feature | Status | Commit |
+|---------|--------|--------|
+| Mandatory Supervisor | ✅ Complete | d1f1e8b |
+| Commenting System | ✅ Complete | d1f1e8b |
+| Inline Editing | ✅ Complete | d1f1e8b |
+| Supervisor Dashboard | ✅ Complete | d1f1e8b |
+| Pydantic Error Handling | ✅ Complete | d1f1e8b |

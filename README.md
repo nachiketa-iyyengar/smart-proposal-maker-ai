@@ -26,6 +26,10 @@ open http://localhost:3000
 - **RFP Analysis**: Extract requirements from PDF/DOCX
 - **Template System**: DOCX templates with dynamic content
 - **Real-time Progress**: Watch generation progress
+- **Supervisor Workflow**: Mandatory review/approval process
+- **Commenting**: Section-level comments and threaded replies
+- **Inline Editing**: Edit generated content directly in the browser
+- **Dashboard**: Role-based views for authors and supervisors
 - **Cost Tracking**: Monitor API usage costs
 - **Export**: Generate final DOCX/PDF proposals
 
@@ -105,6 +109,8 @@ docker-compose restart backend frontend
 | "401 Unauthorized" | API key may be invalid or expired |
 | Database errors | Ensure session.close() in finally blocks |
 | Frontend not updating | Hard refresh (Ctrl+Shift+R) |
+| "422 Unprocessable Entity" | Check browser console for validation details |
+| React Error #31 | Error object not stringified - check error handling |
 
 ## Documentation
 
