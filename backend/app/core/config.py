@@ -52,8 +52,11 @@ class Settings(BaseSettings):
     openai_api_key: Optional[str] = None
     anthropic_api_key: Optional[str] = None
     moonshot_api_key: Optional[str] = None  # Moonshot AI / Kimi
+    google_api_key: Optional[str] = None  # Google Gemini
+    ollama_base_url: Optional[str] = None  # Ollama local LLM (e.g., http://localhost:11434)
+    ollama_model: Optional[str] = None  # Default: llama3:70b
     # Auto-detect default provider based on available API keys
-    default_llm_provider: Optional[str] = None  # openai | moonshot | anthropic | None=auto-detect
+    default_llm_provider: Optional[str] = None  # ollama | google | openai | moonshot | anthropic | None=auto-detect
     default_llm_model: Optional[str] = None  # None=use provider default
     
     @property
@@ -62,7 +65,11 @@ class Settings(BaseSettings):
         # If explicitly set, use it
         if self.default_llm_provider:
             return self.default_llm_provider
-        # Auto-detect based on available keys (priority: moonshot > openai > anthropic)
+        # Auto-detect based on available keys (priority: ollama > google > moonshot > openai > anthropic)
+        if self.ollama_base_url:
+            return "ollama"
+        if self.google_api_key:
+            return "google"
         if self.moonshot_api_key:
             return "moonshot"
         if self.openai_api_key:
@@ -71,6 +78,7 @@ class Settings(BaseSettings):
             return "anthropic"
         # Fallback - will fail gracefully later with helpful error
         return "openai"
+
     
     # Azure AD (for SharePoint)
     azure_client_id: Optional[str] = None

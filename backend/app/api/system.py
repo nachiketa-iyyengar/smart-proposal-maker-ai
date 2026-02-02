@@ -27,7 +27,8 @@ async def list_providers(
     resolved_default = settings.resolved_default_provider
     
     providers = []
-    for provider in ["openai", "moonshot", "anthropic"]:
+    for provider in ["ollama", "google", "openai", "moonshot", "anthropic"]:
+
         providers.append({
             "name": provider,
             "available": provider in available,

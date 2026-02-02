@@ -28,6 +28,15 @@ export default function ProposalDetailPage() {
   const [activeTab, setActiveTab] = useState('content');
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationProgress, setGenerationProgress] = useState<any>(null);
+  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  // Auto-dismiss toast after 5 seconds
+  useEffect(() => {
+    if (toast) {
+      const timer = setTimeout(() => setToast(null), 5000);
+      return () => clearTimeout(timer);
+    }
+  }, [toast]);
 
   const { data: proposal, isLoading, refetch } = useQuery({
     queryKey: ['proposal', proposalId],
@@ -43,12 +52,12 @@ export default function ProposalDetailPage() {
         // Get progress from Redis via a simple check
         // For now, just refresh the proposal data periodically
         await refetch();
-        
+
         // Check if content was generated
         if (proposal?.generated_sections && Object.keys(proposal.generated_sections).length > 0) {
           const currentSections = Object.keys(proposal.generated_sections).length;
           const targetSections = 2; // executive_summary + solution_overview
-          
+
           setGenerationProgress({
             status: currentSections >= targetSections ? 'completed' : 'generating',
             progress: currentSections / targetSections,
@@ -56,10 +65,10 @@ export default function ProposalDetailPage() {
             sections_completed: currentSections,
             sections_total: targetSections,
           });
-          
+
           if (currentSections >= targetSections) {
             setIsGenerating(false);
-            alert('✅ Content generated successfully!');
+            setToast({ type: 'success', message: '✅ Content generated successfully!' });
           }
         }
       } catch (e) {
@@ -118,7 +127,7 @@ export default function ProposalDetailPage() {
 
   const handleGenerate = async () => {
     if (isGenerating) return;
-    
+
     try {
       setIsGenerating(true);
       setGenerationProgress({
@@ -128,13 +137,13 @@ export default function ProposalDetailPage() {
         sections_completed: 0,
         sections_total: 2,
       });
-      
+
       await api.generateProposalSections(proposalId, ['executive_summary', 'solution_overview']);
       // Polling will track progress
     } catch (error) {
       setIsGenerating(false);
       setGenerationProgress(null);
-      alert('Failed to start content generation');
+      setToast({ type: 'error', message: 'Failed to start content generation' });
     }
   };
 
@@ -142,19 +151,43 @@ export default function ProposalDetailPage() {
     try {
       await api.submitProposal(proposalId);
       refetch();
-      alert('Proposal submitted for review!');
+      setToast({ type: 'success', message: 'Proposal submitted for review!' });
     } catch (error) {
-      alert('Failed to submit proposal');
+      setToast({ type: 'error', message: 'Failed to submit proposal' });
     }
   };
 
-  const progressPercent = generationProgress 
+  const progressPercent = generationProgress
     ? Math.round(generationProgress.progress * 100)
     : 0;
 
   return (
     <div className="space-y-6">
+      {/* Toast Notification */}
+      {toast && (
+        <div
+          className={`fixed top-4 right-4 z-50 px-4 py-3 rounded-lg shadow-lg flex items-center gap-2 transition-all duration-300 ${toast.type === 'success'
+              ? 'bg-green-50 border border-green-200 text-green-800'
+              : 'bg-red-50 border border-red-200 text-red-800'
+            }`}
+        >
+          {toast.type === 'success' ? (
+            <CheckCircle className="h-5 w-5 text-green-500" />
+          ) : (
+            <AlertCircle className="h-5 w-5 text-red-500" />
+          )}
+          <span>{toast.message}</span>
+          <button
+            onClick={() => setToast(null)}
+            className="ml-2 text-gray-400 hover:text-gray-600"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
       {/* Header */}
+
       <div>
         <Link
           href="/dashboard/proposals"
@@ -189,18 +222,18 @@ export default function ProposalDetailPage() {
             <h3 className="font-medium text-gray-900">Generating Content...</h3>
             <span className="text-sm text-gray-500">{progressPercent}%</span>
           </div>
-          
+
           <div className="w-full bg-gray-200 rounded-full h-2.5 mb-3">
-            <div 
+            <div
               className="bg-purple-600 h-2.5 rounded-full transition-all duration-500"
               style={{ width: `${progressPercent}%` }}
             ></div>
           </div>
-          
+
           <p className="text-sm text-gray-600">
             {generationProgress?.message || 'Processing...'}
           </p>
-          
+
           <div className="mt-3 flex items-center gap-2 text-sm text-gray-500">
             <span>Sections:</span>
             <span className="font-medium text-purple-700">
@@ -255,11 +288,10 @@ export default function ProposalDetailPage() {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-2 py-4 px-1 border-b-2 font-medium text-sm ${
-                activeTab === tab.id
-                  ? 'border-blue-500 text-blue-600'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-              }`}
+              className={`flex items-center gap-2 py-4 px-1 border-b-2 font-medium text-sm ${activeTab === tab.id
+                ? 'border-blue-500 text-blue-600'
+                : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+                }`}
             >
               <tab.icon className="h-4 w-4" />
               {tab.label}

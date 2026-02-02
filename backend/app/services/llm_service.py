@@ -17,6 +17,23 @@ def get_default_provider() -> str:
 # Provider pricing per 1M tokens (input, output)
 # Update these as pricing changes
 PROVIDER_PRICING = {
+    "ollama": {
+        # Local models - free
+        "qwen3-vl:30b": {"input": 0.0, "output": 0.0},  # Vision/OCR capable (default)
+        "glm-4.7-flash:bf16": {"input": 0.0, "output": 0.0},
+        "llama3:70b": {"input": 0.0, "output": 0.0},
+        "llama3:8b": {"input": 0.0, "output": 0.0},
+        "qwen3-vl": {"input": 0.0, "output": 0.0},
+        "mixtral": {"input": 0.0, "output": 0.0},
+        "deepseek-r1": {"input": 0.0, "output": 0.0},
+        "gemma2": {"input": 0.0, "output": 0.0},
+    },
+
+    "google": {
+        "gemini-2.0-flash": {"input": 0.1, "output": 0.4},
+        "gemini-1.5-pro": {"input": 1.25, "output": 5.0},
+        "gemini-1.5-flash": {"input": 0.075, "output": 0.3},
+    },
     "openai": {
         "gpt-4o": {"input": 5.0, "output": 15.0},
         "gpt-4o-mini": {"input": 0.15, "output": 0.6},
@@ -32,6 +49,7 @@ PROVIDER_PRICING = {
         "claude-3-haiku-20240307": {"input": 0.25, "output": 1.25},
     },
 }
+
 
 
 class BaseLLMProvider(ABC):
@@ -271,11 +289,192 @@ class AnthropicProvider(BaseLLMProvider):
         }
 
 
+class OllamaProvider(BaseLLMProvider):
+    """Ollama local LLM provider."""
+    
+    def __init__(self, base_url: str):
+        super().__init__(api_key="", base_url=base_url)
+        try:
+            import httpx
+            self.client = httpx.AsyncClient(base_url=base_url, timeout=120.0)
+            logger.info(f"Initializing Ollama with base_url: {base_url}")
+        except ImportError:
+            raise ImportError("httpx package not installed. Run: pip install httpx")
+    
+    async def complete(
+        self,
+        prompt: str,
+        model: str,
+        temperature: float = 0.7,
+        max_tokens: int = 2000,
+    ) -> Dict[str, Any]:
+        logger.info(f"Ollama API call: model={model}, base_url={self.base_url}")
+        try:
+            response = await self.client.post(
+                "/api/chat",
+                json={
+                    "model": model,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "stream": False,
+                    "options": {
+                        "temperature": temperature,
+                        "num_predict": max_tokens,
+                    },
+                },
+            )
+            response.raise_for_status()
+            data = response.json()
+            
+            content = data.get("message", {}).get("content", "")
+            # Ollama may not always return token counts, estimate if missing
+            prompt_tokens = data.get("prompt_eval_count", len(prompt) // 4)
+            completion_tokens = data.get("eval_count", len(content) // 4)
+            
+            return {
+                "content": content,
+                "input_tokens": prompt_tokens,
+                "output_tokens": completion_tokens,
+                "total_tokens": prompt_tokens + completion_tokens,
+            }
+        except Exception as e:
+            logger.error(f"Ollama API error: {e}")
+            raise
+    
+    async def chat(
+        self,
+        messages: List[Dict[str, str]],
+        model: str,
+        temperature: float = 0.7,
+        max_tokens: int = 2000,
+    ) -> Dict[str, Any]:
+        try:
+            response = await self.client.post(
+                "/api/chat",
+                json={
+                    "model": model,
+                    "messages": messages,
+                    "stream": False,
+                    "options": {
+                        "temperature": temperature,
+                        "num_predict": max_tokens,
+                    },
+                },
+            )
+            response.raise_for_status()
+            data = response.json()
+            
+            content = data.get("message", {}).get("content", "")
+            prompt_tokens = data.get("prompt_eval_count", 0)
+            completion_tokens = data.get("eval_count", len(content) // 4)
+            
+            return {
+                "content": content,
+                "input_tokens": prompt_tokens,
+                "output_tokens": completion_tokens,
+                "total_tokens": prompt_tokens + completion_tokens,
+            }
+        except Exception as e:
+            logger.error(f"Ollama API error: {e}")
+            raise
+
+
+class GoogleProvider(BaseLLMProvider):
+    """Google Gemini API provider."""
+    
+    def __init__(self, api_key: str):
+        super().__init__(api_key)
+        try:
+            from google import genai
+            self.client = genai.Client(api_key=api_key)
+            logger.info(f"Initializing Google Gemini with key: {api_key[:10]}...{api_key[-5:]}")
+        except ImportError:
+            raise ImportError("google-genai package not installed. Run: pip install google-genai")
+    
+    async def complete(
+        self,
+        prompt: str,
+        model: str,
+        temperature: float = 0.7,
+        max_tokens: int = 2000,
+    ) -> Dict[str, Any]:
+        logger.info(f"Google API call: model={model}")
+        try:
+            from google.genai import types
+            
+            response = await self.client.aio.models.generate_content(
+                model=model,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    temperature=temperature,
+                    max_output_tokens=max_tokens,
+                ),
+            )
+            
+            content = response.text
+            # Google provides usage metadata
+            usage = response.usage_metadata
+            input_tokens = usage.prompt_token_count if usage else len(prompt) // 4
+            output_tokens = usage.candidates_token_count if usage else len(content) // 4
+            
+            return {
+                "content": content,
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "total_tokens": input_tokens + output_tokens,
+            }
+        except Exception as e:
+            logger.error(f"Google API error: {e}")
+            raise
+    
+    async def chat(
+        self,
+        messages: List[Dict[str, str]],
+        model: str,
+        temperature: float = 0.7,
+        max_tokens: int = 2000,
+    ) -> Dict[str, Any]:
+        try:
+            from google.genai import types
+            
+            # Convert messages to Google format
+            contents = []
+            for msg in messages:
+                role = "user" if msg["role"] == "user" else "model"
+                contents.append(types.Content(role=role, parts=[types.Part(text=msg["content"])]))
+            
+            response = await self.client.aio.models.generate_content(
+                model=model,
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    temperature=temperature,
+                    max_output_tokens=max_tokens,
+                ),
+            )
+            
+            content = response.text
+            usage = response.usage_metadata
+            input_tokens = usage.prompt_token_count if usage else 0
+            output_tokens = usage.candidates_token_count if usage else len(content) // 4
+            
+            return {
+                "content": content,
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "total_tokens": input_tokens + output_tokens,
+            }
+        except Exception as e:
+            logger.error(f"Google API error: {e}")
+            raise
+
+
 class LLMService:
     """Provider-agnostic LLM service."""
+
     
     # Provider configuration
     PROVIDERS = {
+        "ollama": OllamaProvider,
+        "google": GoogleProvider,
         "openai": OpenAIProvider,
         "moonshot": MoonshotProvider,
         "anthropic": AnthropicProvider,
@@ -283,10 +482,14 @@ class LLMService:
     
     # Default models per provider
     DEFAULT_MODELS = {
+        "ollama": "qwen3-vl:30b",  # Primary: vision/OCR capable
+
+        "google": "gemini-2.0-flash",
         "openai": "gpt-4o",
         "moonshot": "moonshot-v1-32k",
         "anthropic": "claude-3-5-sonnet-20241022",
     }
+
     
     def __init__(self):
         self._providers: Dict[str, BaseLLMProvider] = {}
@@ -307,6 +510,27 @@ class LLMService:
     
     def _init_providers(self):
         """Initialize available providers based on API keys."""
+        # Ollama (local, highest priority)
+        if settings.ollama_base_url:
+            try:
+                self._providers["ollama"] = OllamaProvider(settings.ollama_base_url)
+                logger.info("✅ Ollama provider initialized")
+            except Exception as e:
+                logger.error(f"❌ Failed to initialize Ollama: {e}")
+        else:
+            logger.debug("Ollama base URL not configured")
+        
+        # Google Gemini
+        if self._is_valid_api_key(settings.google_api_key):
+            try:
+                clean_key = settings.google_api_key.strip().strip('"').strip("'")
+                self._providers["google"] = GoogleProvider(clean_key)
+                logger.info("✅ Google Gemini provider initialized")
+            except Exception as e:
+                logger.error(f"❌ Failed to initialize Google: {e}")
+        else:
+            logger.debug("Google API key not configured or invalid")
+        
         # OpenAI
         if self._is_valid_api_key(settings.openai_api_key):
             try:
@@ -342,11 +566,12 @@ class LLMService:
             logger.debug("Anthropic API key not configured or invalid")
         
         if not self._providers:
-            logger.warning("⚠️ No LLM providers configured! Set at least one of: OPENAI_API_KEY, MOONSHOT_API_KEY, or ANTHROPIC_API_KEY")
+            logger.warning("⚠️ No LLM providers configured! Set OLLAMA_BASE_URL, GOOGLE_API_KEY, OPENAI_API_KEY, MOONSHOT_API_KEY, or ANTHROPIC_API_KEY")
         else:
             default = get_default_provider()
             available = list(self._providers.keys())
             logger.info(f"🤖 Default LLM provider: {default} (available: {available})")
+
     
     def _get_provider(self, provider: Optional[str] = None) -> BaseLLMProvider:
         """Get provider instance."""
@@ -491,11 +716,15 @@ class LLMService:
     def get_provider_models(self, provider: str) -> List[str]:
         """Get available models for a provider."""
         models = {
+            "ollama": ["qwen3-vl:30b", "glm-4.7-flash:bf16", "llama3:70b", "qwen3-vl", "llama3:8b", "mixtral", "deepseek-r1", "gemma2"],
+
+            "google": ["gemini-2.0-flash", "gemini-1.5-pro", "gemini-1.5-flash"],
             "openai": ["gpt-4o", "gpt-4o-mini", "gpt-4-turbo"],
             "moonshot": ["moonshot-v1-8k", "moonshot-v1-32k", "moonshot-v1-128k"],
             "anthropic": ["claude-3-5-sonnet-20241022", "claude-3-haiku-20240307"],
         }
         return models.get(provider, [])
+
 
 
 # Singleton instance

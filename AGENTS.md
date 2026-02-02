@@ -7,10 +7,11 @@
 ### Core Stack
 - **Backend**: FastAPI (Python) + SQLAlchemy + PostgreSQL
 - **Frontend**: Next.js 14 (App Router) + TypeScript + Tailwind CSS
-- **AI/LLM**: Multi-provider support (OpenAI, Moonshot/Kimi, Anthropic)
+- **AI/LLM**: Multi-provider support (Ollama, Google Gemini, OpenAI, Moonshot/Kimi, Anthropic)
 - **Task Queue**: Celery + Redis
 - **Storage**: MinIO (S3-compatible)
 - **Vector DB**: ChromaDB
+
 
 ---
 

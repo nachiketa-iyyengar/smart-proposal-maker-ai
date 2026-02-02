@@ -11,7 +11,7 @@ cd smart-proposal-maker
 
 # Configure environment
 cp .env.example .env
-# Edit .env and add your LLM API key (Moonshot, OpenAI, or Anthropic)
+# Edit .env and configure at least one LLM provider (see below)
 
 # Start services
 docker-compose up -d
@@ -22,7 +22,7 @@ open http://localhost:3000
 
 ## Features
 
-- **Multi-Provider AI**: Use Moonshot (Kimi), OpenAI, or Anthropic
+- **Multi-Provider AI**: Use Ollama (local), Google Gemini, OpenAI, Moonshot, or Anthropic
 - **RFP Analysis**: Extract requirements from PDF/DOCX
 - **Template System**: DOCX templates with dynamic content
 - **Real-time Progress**: Watch generation progress
@@ -45,19 +45,36 @@ open http://localhost:3000
    └─────────┘        └─────────┘        └──────────┘
 ```
 
-## Environment Variables
+## LLM Provider Setup
 
-Required:
+At least one LLM provider is required. Priority: Ollama > Google > Moonshot > OpenAI > Anthropic
+
+### Option 1: Ollama (Local, Free - Recommended for Development)
 ```bash
-# At least one LLM provider
-MOONSHOT_API_KEY=sk-kimi-...
-# or OPENAI_API_KEY=sk-...
-# or ANTHROPIC_API_KEY=sk-ant-...
+# Install Ollama: https://ollama.ai/download
+ollama pull llama3:70b   # Best for proposals
+ollama pull qwen3-vl     # Vision/OCR for scanned RFPs
 
-JWT_SECRET=your-secret-key
+# In .env:
+OLLAMA_BASE_URL=http://host.docker.internal:11434
+OLLAMA_MODEL=llama3:70b
+```
+
+### Option 2: Google Gemini
+```bash
+# Get API key: https://aistudio.google.com/app/apikey
+GOOGLE_API_KEY=your-key
+```
+
+### Option 3: Cloud Providers
+```bash
+OPENAI_API_KEY=sk-...
+ANTHROPIC_API_KEY=sk-ant-...
+MOONSHOT_API_KEY=sk-kimi-...
 ```
 
 See `.env.example` for full configuration.
+
 
 ## Development
 
