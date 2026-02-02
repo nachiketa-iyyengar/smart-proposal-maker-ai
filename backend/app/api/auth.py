@@ -119,11 +119,17 @@ async def update_me(
 # Admin endpoints
 @router.get("/users", response_model=list[UserResponse])
 async def list_users(
-    admin: User = Depends(require_admin),
+    current_user: User = Depends(get_current_user),
+    role: str = None,
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    """List all users (admin only)."""
-    result = await db.execute(select(User))
+    """List all users. Optionally filter by role. Any authenticated user can use this."""
+    query = select(User)
+    
+    if role:
+        query = query.where(User.role == role)
+    
+    result = await db.execute(query)
     return result.scalars().all()
 
 

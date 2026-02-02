@@ -280,10 +280,10 @@ class ProposalBase(BaseSchema):
 
 class ProposalCreate(BaseSchema):
     title: str
-    template_id: UUID
-    rfp_id: UUID
-    supervisor_id: Optional[UUID] = None
-    reference_ids: Optional[List[UUID]] = None
+    template_id: str  # Accept string UUID
+    rfp_id: str       # Accept string UUID
+    supervisor_id: str  # Required - must have a supervisor assigned
+    reference_ids: Optional[List[str]] = None  # Accept string UUIDs
 
 
 class ProposalUpdate(BaseSchema):

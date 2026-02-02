@@ -1,29 +1,44 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import {
   FileText,
-  Plus,
   Clock,
   CheckCircle,
-  AlertTriangle,
-  DollarSign,
-  TrendingUp,
+  AlertCircle,
   Users,
+  TrendingUp,
+  DollarSign,
+  Inbox,
+  Eye,
+  ThumbsUp,
+  ThumbsDown,
+  Loader2,
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { Proposal, DashboardStats } from '../types';
+
+interface Proposal {
+  id: string;
+  title: string;
+  status: string;
+  rfp_title: string;
+  author_name: string;
+  supervisor_name: string;
+  created_at: string;
+  updated_at: string;
+  version: number;
+  total_cost: number;
+  comments?: Array<{ id: string }>;
+}
 
 export default function DashboardPage() {
-  const [stats, setStats] = useState({
-    total_proposals: 0,
-    proposals_by_status: {},
-    pending_reviews: 0,
-    total_cost_this_month: 0,
-    cost_alert_triggered: false,
-    recent_proposals: [],
+  const [activeFilter, setActiveFilter] = useState<string>('all');
+  
+  const { data: currentUser } = useQuery({
+    queryKey: ['me'],
+    queryFn: () => api.getMe(),
   });
 
   const { data: proposals, isLoading } = useQuery({
@@ -31,207 +46,401 @@ export default function DashboardPage() {
     queryFn: () => api.listProposals(),
   });
 
-  useEffect(() => {
-    if (proposals) {
-      const byStatus = proposals.reduce((acc: any, p: Proposal) => {
-        acc[p.status] = (acc[p.status] || 0) + 1;
-        return acc;
-      }, {});
+  const isSupervisor = currentUser?.role === 'supervisor' || currentUser?.role === 'admin';
 
-      setStats({
-        total_proposals: proposals.length,
-        proposals_by_status: byStatus,
-        pending_reviews: proposals.filter((p: Proposal) => p.status === 'pending_approval').length,
-        total_cost_this_month: proposals.reduce((sum: number, p: Proposal) => sum + p.total_cost, 0),
-        cost_alert_triggered: false,
-        recent_proposals: proposals.slice(0, 5),
-      });
+  // Filter proposals based on user role and active filter
+  const filteredProposals = proposals?.filter((p: Proposal) => {
+    // If user is author, show their proposals
+    // If user is supervisor/admin, show proposals they supervise + all pending
+    if (!isSupervisor) {
+      return true; // Regular authors see their own (API handles this)
     }
-  }, [proposals]);
+    
+    if (activeFilter === 'all') return true;
+    if (activeFilter === 'pending') return p.status === 'pending_approval';
+    if (activeFilter === 'supervising') return p.supervisor_name === currentUser?.full_name;
+    if (activeFilter === 'revision') return p.status === 'revision_needed';
+    return true;
+  }) || [];
 
-  const statCards = [
-    {
-      name: 'Total Proposals',
-      value: stats.total_proposals,
-      icon: FileText,
-      color: 'bg-blue-500',
-    },
-    {
-      name: 'Pending Review',
-      value: stats.pending_reviews,
-      icon: Clock,
-      color: 'bg-yellow-500',
-    },
-    {
-      name: 'Approved',
-      value: stats.proposals_by_status['approved'] || 0,
-      icon: CheckCircle,
-      color: 'bg-green-500',
-    },
-    {
-      name: 'Cost This Month',
-      value: `$${stats.total_cost_this_month.toFixed(2)}`,
-      icon: DollarSign,
-      color: 'bg-purple-500',
-    },
-  ];
+  // Stats
+  const stats = {
+    total: proposals?.length || 0,
+    pendingReview: proposals?.filter((p: Proposal) => p.status === 'pending_approval').length || 0,
+    supervising: proposals?.filter((p: Proposal) => p.supervisor_name === currentUser?.full_name).length || 0,
+    needsRevision: proposals?.filter((p: Proposal) => p.status === 'revision_needed').length || 0,
+  };
 
   const getStatusBadge = (status: string) => {
     const styles: Record<string, string> = {
       draft: 'bg-gray-100 text-gray-800',
-      in_review: 'bg-yellow-100 text-yellow-800',
-      revision_needed: 'bg-orange-100 text-orange-800',
       pending_approval: 'bg-blue-100 text-blue-800',
       approved: 'bg-green-100 text-green-800',
+      revision_needed: 'bg-orange-100 text-orange-800',
       locked: 'bg-purple-100 text-purple-800',
     };
-    return styles[status] || 'bg-gray-100 text-gray-800';
+    const labels: Record<string, string> = {
+      draft: 'Draft',
+      pending_approval: 'Pending Review',
+      approved: 'Approved',
+      revision_needed: 'Needs Revision',
+      locked: 'Locked',
+    };
+    return { style: styles[status] || 'bg-gray-100 text-gray-800', label: labels[status] || status };
   };
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Dashboard</h1>
-          <p className="text-gray-500 mt-1">Overview of your proposal activities</p>
-        </div>
-        <Link
-          href="/dashboard/proposals/new"
-          className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors"
-        >
-          <Plus className="h-4 w-4" />
-          New Proposal
-        </Link>
+      <div>
+        <h1 className="text-2xl font-bold text-gray-900">Dashboard</h1>
+        <p className="text-gray-500 mt-1">
+          Welcome back, {currentUser?.full_name}
+        </p>
       </div>
 
-      {/* Cost Alert */}
-      {stats.cost_alert_triggered && (
-        <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 flex items-center gap-3">
-          <AlertTriangle className="h-5 w-5 text-yellow-600" />
-          <div>
-            <p className="text-sm font-medium text-yellow-800">Cost Alert</p>
-            <p className="text-xs text-yellow-700">
-              Your AI usage costs have exceeded the threshold. Consider optimizing your workflows.
-            </p>
+      {/* Stats Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div className="bg-white rounded-lg shadow p-5">
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-blue-100 rounded-lg">
+              <FileText className="h-5 w-5 text-blue-600" />
+            </div>
+            <div>
+              <p className="text-sm text-gray-500">Total Proposals</p>
+              <p className="text-2xl font-bold text-gray-900">{stats.total}</p>
+            </div>
+          </div>
+        </div>
+        
+        {isSupervisor && (
+          <>
+            <div className="bg-white rounded-lg shadow p-5">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-orange-100 rounded-lg">
+                  <Inbox className="h-5 w-5 text-orange-600" />
+                </div>
+                <div>
+                  <p className="text-sm text-gray-500">Pending Review</p>
+                  <p className="text-2xl font-bold text-gray-900">{stats.pendingReview}</p>
+                </div>
+              </div>
+            </div>
+            
+            <div className="bg-white rounded-lg shadow p-5">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-purple-100 rounded-lg">
+                  <Users className="h-5 w-5 text-purple-600" />
+                </div>
+                <div>
+                  <p className="text-sm text-gray-500">Supervising</p>
+                  <p className="text-2xl font-bold text-gray-900">{stats.supervising}</p>
+                </div>
+              </div>
+            </div>
+            
+            <div className="bg-white rounded-lg shadow p-5">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-red-100 rounded-lg">
+                  <AlertCircle className="h-5 w-5 text-red-600" />
+                </div>
+                <div>
+                  <p className="text-sm text-gray-500">Needs Revision</p>
+                  <p className="text-2xl font-bold text-gray-900">{stats.needsRevision}</p>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+        
+        {!isSupervisor && (
+          <>
+            <div className="bg-white rounded-lg shadow p-5">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-blue-100 rounded-lg">
+                  <Clock className="h-5 w-5 text-blue-600" />
+                </div>
+                <div>
+                  <p className="text-sm text-gray-500">In Progress</p>
+                  <p className="text-2xl font-bold text-gray-900">
+                    {proposals?.filter((p: Proposal) => p.status === 'draft').length || 0}
+                  </p>
+                </div>
+              </div>
+            </div>
+            
+            <div className="bg-white rounded-lg shadow p-5">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-green-100 rounded-lg">
+                  <CheckCircle className="h-5 w-5 text-green-600" />
+                </div>
+                <div>
+                  <p className="text-sm text-gray-500">Approved</p>
+                  <p className="text-2xl font-bold text-gray-900">
+                    {proposals?.filter((p: Proposal) => p.status === 'approved').length || 0}
+                  </p>
+                </div>
+              </div>
+            </div>
+            
+            <div className="bg-white rounded-lg shadow p-5">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-yellow-100 rounded-lg">
+                  <DollarSign className="h-5 w-5 text-yellow-600" />
+                </div>
+                <div>
+                  <p className="text-sm text-gray-500">Total Cost</p>
+                  <p className="text-2xl font-bold text-gray-900">
+                    ${proposals?.reduce((acc: number, p: Proposal) => acc + (p.total_cost || 0), 0).toFixed(2) || '0.00'}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Supervisor Action Required Section */}
+      {isSupervisor && stats.pendingReview > 0 && (
+        <div className="bg-gradient-to-r from-orange-50 to-yellow-50 border border-orange-200 rounded-lg p-4">
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-orange-100 rounded-full">
+              <Eye className="h-5 w-5 text-orange-600" />
+            </div>
+            <div className="flex-1">
+              <h3 className="font-medium text-gray-900">Action Required</h3>
+              <p className="text-sm text-gray-600">
+                You have {stats.pendingReview} proposal{stats.pendingReview > 1 ? 's' : ''} waiting for your review
+              </p>
+            </div>
+            <Link
+              href="/dashboard/proposals"
+              className="px-4 py-2 bg-orange-600 text-white rounded-md hover:bg-orange-700 text-sm"
+            >
+              Review Now
+            </Link>
           </div>
         </div>
       )}
 
-      {/* Stats Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        {statCards.map((stat) => (
-          <div key={stat.name} className="bg-white rounded-lg shadow p-6">
-            <div className="flex items-center">
-              <div className={`${stat.color} p-3 rounded-lg`}>
-                <stat.icon className="h-6 w-6 text-white" />
-              </div>
-              <div className="ml-4">
-                <p className="text-sm font-medium text-gray-500">{stat.name}</p>
-                <p className="text-2xl font-semibold text-gray-900">{stat.value}</p>
-              </div>
-            </div>
+      {/* Filters */}
+      <div className="flex flex-wrap gap-2">
+        <button
+          onClick={() => setActiveFilter('all')}
+          className={`px-4 py-2 rounded-md text-sm font-medium ${
+            activeFilter === 'all'
+              ? 'bg-blue-600 text-white'
+              : 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-300'
+          }`}
+        >
+          All Proposals
+        </button>
+        {isSupervisor && (
+          <>
+            <button
+              onClick={() => setActiveFilter('pending')}
+              className={`px-4 py-2 rounded-md text-sm font-medium ${
+                activeFilter === 'pending'
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-300'
+              }`}
+            >
+              Pending Review ({stats.pendingReview})
+            </button>
+            <button
+              onClick={() => setActiveFilter('supervising')}
+              className={`px-4 py-2 rounded-md text-sm font-medium ${
+                activeFilter === 'supervising'
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-300'
+              }`}
+            >
+              Supervising ({stats.supervising})
+            </button>
+            <button
+              onClick={() => setActiveFilter('revision')}
+              className={`px-4 py-2 rounded-md text-sm font-medium ${
+                activeFilter === 'revision'
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-300'
+              }`}
+            >
+              Needs Revision ({stats.needsRevision})
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* Proposals Table */}
+      <div className="bg-white rounded-lg shadow overflow-hidden">
+        <div className="px-6 py-4 border-b border-gray-200">
+          <h2 className="text-lg font-medium text-gray-900">
+            {isSupervisor ? 'Proposals' : 'My Proposals'}
+          </h2>
+        </div>
+        
+        {filteredProposals.length === 0 ? (
+          <div className="text-center py-12">
+            <FileText className="h-12 w-12 text-gray-300 mx-auto mb-3" />
+            <p className="text-gray-500">No proposals found</p>
+            <Link
+              href="/dashboard/proposals/new"
+              className="text-blue-600 hover:text-blue-700 text-sm mt-2 inline-block"
+            >
+              Create your first proposal
+            </Link>
           </div>
-        ))}
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-gray-200">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Proposal
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Status
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Author
+                  </th>
+                  {isSupervisor && (
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Supervisor
+                    </th>
+                  )}
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Updated
+                  </th>
+                  <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="bg-white divide-y divide-gray-200">
+                {filteredProposals.map((proposal: Proposal) => {
+                  const statusBadge = getStatusBadge(proposal.status);
+                  return (
+                    <tr key={proposal.id} className="hover:bg-gray-50">
+                      <td className="px-6 py-4">
+                        <div>
+                          <Link
+                            href={`/dashboard/proposals/${proposal.id}`}
+                            className="text-sm font-medium text-blue-600 hover:text-blue-700"
+                          >
+                            {proposal.title}
+                          </Link>
+                          <p className="text-xs text-gray-500 mt-0.5">{proposal.rfp_title}</p>
+                        </div>
+                      </td>
+                      <td className="px-6 py-4">
+                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${statusBadge.style}`}>
+                          {statusBadge.label}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 text-sm text-gray-900">
+                        {proposal.author_name}
+                      </td>
+                      {isSupervisor && (
+                        <td className="px-6 py-4 text-sm text-gray-900">
+                          {proposal.supervisor_name || '-'}
+                        </td>
+                      )}
+                      <td className="px-6 py-4 text-sm text-gray-500">
+                        {new Date(proposal.updated_at).toLocaleDateString()}
+                      </td>
+                      <td className="px-6 py-4 text-right">
+                        <div className="flex items-center justify-end gap-2">
+                          {/* Quick actions for supervisors */}
+                          {isSupervisor && proposal.status === 'pending_approval' && (
+                            <>
+                              <Link
+                                href={`/dashboard/proposals/${proposal.id}`}
+                                className="p-1.5 text-green-600 hover:bg-green-50 rounded"
+                                title="Approve"
+                              >
+                                <ThumbsUp className="h-4 w-4" />
+                              </Link>
+                              <Link
+                                href={`/dashboard/proposals/${proposal.id}`}
+                                className="p-1.5 text-orange-600 hover:bg-orange-50 rounded"
+                                title="Request Revision"
+                              >
+                                <ThumbsDown className="h-4 w-4" />
+                              </Link>
+                            </>
+                          )}
+                          <Link
+                            href={`/dashboard/proposals/${proposal.id}`}
+                            className="px-3 py-1.5 text-sm text-blue-600 hover:bg-blue-50 rounded-md"
+                          >
+                            View
+                          </Link>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
-      {/* Recent Proposals */}
-      <div className="bg-white rounded-lg shadow">
-        <div className="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
-          <h2 className="text-lg font-medium text-gray-900">Recent Proposals</h2>
-          <Link
-            href="/dashboard/proposals"
-            className="text-sm text-blue-600 hover:text-blue-700"
-          >
-            View all
-          </Link>
-        </div>
-        <div className="divide-y divide-gray-200">
-          {isLoading ? (
-            <div className="p-6 text-center text-gray-500">Loading...</div>
-          ) : stats.recent_proposals.length === 0 ? (
-            <div className="p-6 text-center text-gray-500">
-              No proposals yet. Create your first proposal to get started.
-            </div>
-          ) : (
-            stats.recent_proposals.map((proposal: Proposal) => (
-              <div key={proposal.id} className="px-6 py-4 hover:bg-gray-50">
-                <div className="flex items-center justify-between">
-                  <div className="flex-1 min-w-0">
-                    <Link
-                      href={`/dashboard/proposals/${proposal.id}`}
-                      className="text-sm font-medium text-blue-600 hover:text-blue-700 truncate"
-                    >
-                      {proposal.title}
-                    </Link>
-                    <p className="text-sm text-gray-500 mt-1">
-                      {proposal.rfp_title} • {proposal.author_name}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-4">
-                    <span
-                      className={`px-2 py-1 text-xs font-medium rounded-full ${getStatusBadge(
-                        proposal.status
-                      )}`}
-                    >
-                      {proposal.status.replace('_', ' ')}
-                    </span>
-                    <span className="text-sm text-gray-500">
-                      {new Date(proposal.updated_at).toLocaleDateString()}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-
-      {/* Quick Actions */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      {/* Quick Links */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <Link
-          href="/dashboard/rfps"
+          href="/dashboard/proposals/new"
           className="bg-white rounded-lg shadow p-6 hover:shadow-md transition-shadow"
         >
-          <div className="flex items-center gap-4">
-            <div className="bg-blue-100 p-3 rounded-lg">
-              <TrendingUp className="h-6 w-6 text-blue-600" />
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-blue-100 rounded-lg">
+              <FileText className="h-5 w-5 text-blue-600" />
             </div>
             <div>
-              <h3 className="font-medium text-gray-900">Upload RFP/Requirements</h3>
-              <p className="text-sm text-gray-500">Process RFPs or requirements documents</p>
+              <h3 className="font-medium text-gray-900">Create Proposal</h3>
+              <p className="text-sm text-gray-500">Start a new proposal from an RFP</p>
             </div>
           </div>
         </Link>
-
+        
         <Link
           href="/dashboard/templates"
           className="bg-white rounded-lg shadow p-6 hover:shadow-md transition-shadow"
         >
-          <div className="flex items-center gap-4">
-            <div className="bg-green-100 p-3 rounded-lg">
-              <FileText className="h-6 w-6 text-green-600" />
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-purple-100 rounded-lg">
+              <TrendingUp className="h-5 w-5 text-purple-600" />
             </div>
             <div>
-              <h3 className="font-medium text-gray-900">Manage Templates</h3>
-              <p className="text-sm text-gray-500">Create and edit proposal templates</p>
+              <h3 className="font-medium text-gray-900">Templates</h3>
+              <p className="text-sm text-gray-500">Manage proposal templates</p>
             </div>
           </div>
         </Link>
-
-        <div className="bg-white rounded-lg shadow p-6">
-          <div className="flex items-center gap-4">
-            <div className="bg-purple-100 p-3 rounded-lg">
-              <Users className="h-6 w-6 text-purple-600" />
+        
+        <Link
+          href="/dashboard/rfps"
+          className="bg-white rounded-lg shadow p-6 hover:shadow-md transition-shadow"
+        >
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-green-100 rounded-lg">
+              <Inbox className="h-5 w-5 text-green-600" />
             </div>
             <div>
-              <h3 className="font-medium text-gray-900">Team Collaboration</h3>
-              <p className="text-sm text-gray-500">
-                {stats.pending_reviews} proposals pending review
-              </p>
+              <h3 className="font-medium text-gray-900">RFPs</h3>
+              <p className="text-sm text-gray-500">Upload and manage RFPs</p>
             </div>
           </div>
-        </div>
+        </Link>
       </div>
     </div>
   );

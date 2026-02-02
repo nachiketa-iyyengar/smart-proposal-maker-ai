@@ -57,6 +57,11 @@ class ApiClient {
     return response.data;
   }
 
+  async listUsers() {
+    const response = await this.client.get('/auth/users');
+    return response.data;
+  }
+
   // Templates
   async listTemplates() {
     const response = await this.client.get('/templates');
@@ -132,7 +137,7 @@ class ApiClient {
     title: string;
     template_id: string;
     rfp_id: string;
-    supervisor_id?: string;
+    supervisor_id: string;
     reference_ids?: string[];
   }) {
     const response = await this.client.post('/proposals', data);

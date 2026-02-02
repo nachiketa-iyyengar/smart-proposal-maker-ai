@@ -125,6 +125,16 @@ async def create_proposal(
     if not rfp:
         raise HTTPException(status_code=404, detail="RFP not found")
     
+    # Validate supervisor exists and has appropriate role
+    supervisor_result = await db.execute(
+        select(User).where(User.id == proposal_data.supervisor_id)
+    )
+    supervisor = supervisor_result.scalar_one_or_none()
+    if not supervisor:
+        raise HTTPException(status_code=404, detail="Supervisor not found")
+    if supervisor.role.value not in ["supervisor", "admin"]:
+        raise HTTPException(status_code=400, detail="Selected supervisor must have supervisor or admin role")
+    
     # Create proposal
     proposal = Proposal(
         title=proposal_data.title,
@@ -154,6 +164,7 @@ async def create_proposal(
         select(Proposal)
         .options(
             joinedload(Proposal.author),
+            joinedload(Proposal.supervisor),
             joinedload(Proposal.rfp),
             joinedload(Proposal.template),
         )
@@ -344,11 +355,10 @@ async def review_proposal(
     return {"status": proposal.status.value, "proposal_id": proposal_id}
 
 
-@router.post("/{proposal_id}/comments")
+@router.post("/{proposal_id}/comments", response_model=SectionCommentResponse)
 async def add_comment(
     proposal_id: UUID,
-    section_id: str,
-    content: str,
+    comment_data: SectionCommentCreate,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
@@ -359,18 +369,40 @@ async def add_comment(
     if not proposal:
         raise HTTPException(status_code=404, detail="Proposal not found")
     
+    # Check user has access
+    has_access = (
+        proposal.author_id == current_user.id
+        or proposal.supervisor_id == current_user.id
+        or current_user.id in [c.id for c in proposal.collaborators]
+        or current_user.role.value in ["supervisor", "admin"]
+    )
+    
+    if not has_access:
+        raise HTTPException(status_code=403, detail="Access denied")
+    
     comment = Comment(
         proposal_id=proposal_id,
         user_id=current_user.id,
-        section_id=section_id,
-        content=content,
+        section_id=comment_data.section_id,
+        content=comment_data.content,
+        parent_id=comment_data.parent_id,
     )
     
     db.add(comment)
     await db.commit()
     await db.refresh(comment)
     
-    return comment
+    # Return with user_name for frontend display
+    return {
+        "id": comment.id,
+        "section_id": comment.section_id,
+        "content": comment.content,
+        "user_id": comment.user_id,
+        "user_name": current_user.full_name,
+        "parent_id": comment.parent_id,
+        "is_resolved": comment.is_resolved,
+        "created_at": comment.created_at,
+    }
 
 
 @router.post("/{proposal_id}/export")
