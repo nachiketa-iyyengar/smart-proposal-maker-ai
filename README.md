@@ -16,6 +16,9 @@ cp .env.example .env
 # Start services
 docker-compose up -d
 
+# Seed database (required for first-time setup)
+docker compose exec backend python seed.py
+
 # Access app
 open http://localhost:3000
 ```
